@@ -2,6 +2,10 @@
 
 A single-file, browser-based text-to-speech player built on the ElevenLabs API. Paste text, hit Play, and the audio streams in while each word highlights as it's spoken. Click any word to jump the audio to that point.
 
+## Why this exists
+
+I built this to complement Claude Code and other terminal and agent workflows. When an agent produces walls of output, long plans, and detailed explanations, reading all of it gets exhausting fast. This lets me paste that text in and listen to it while following along, with each word highlighting as it's spoken, so I can read and listen at the same time or just listen and skim. The "Clean line breaks" button exists for exactly this case: terminal output arrives hard-wrapped, and that button rejoins it into clean paragraphs first. It has been genuinely helpful for getting through long output without the eye strain.
+
 ## Quick start
 
 1. Open `tts-player.html` in a browser.
