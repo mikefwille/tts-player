@@ -1,0 +1,1376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>TTS Player v5 — ElevenLabs (word sync)</title>
+<style>
+  :root {
+    --bg: #1a1a1a;
+    --panel: #252525;
+    --panel2: #2d2d2d;
+    --text: #e8e8e8;
+    --muted: #888;
+    --accent: #a855f7;
+    --accent-hover: #9333ea;
+    --highlight: #a855f7;
+    --highlight-bg: rgba(168, 85, 247, 0.18);
+    --border: #3a3a3a;
+    --danger: #ff5a5a;
+    --ok: #4ade80;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    margin: 0;
+    padding: 24px;
+    max-width: 900px;
+    margin: 0 auto;
+  }
+  h1 {
+    font-size: 20px;
+    font-weight: 500;
+    margin: 0 0 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .subtitle { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+  textarea {
+    width: 100%;
+    min-height: 180px;
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+    font-size: 15px;
+    font-family: inherit;
+    resize: vertical;
+  }
+  textarea:focus { outline: none; border-color: var(--accent); }
+  .controls {
+    margin-top: 16px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  button {
+    background: var(--panel2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 16px;
+    font-size: 14px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  button:hover:not(:disabled) { background: #333; border-color: var(--accent); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  #playBtn {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    min-width: 100px;
+    font-weight: 500;
+  }
+  #playBtn:hover:not(:disabled) { background: var(--accent-hover); }
+  .scrub {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 260px;
+  }
+  input[type=range] { flex: 1; accent-color: var(--accent); }
+  .time {
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+    color: var(--muted);
+    min-width: 100px;
+    text-align: right;
+  }
+  .settings {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 14px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .settings label { display: flex; flex-direction: column; gap: 4px; }
+  .settings select, .settings input[type=text], .settings input[type=password] {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 6px 8px;
+    font-family: inherit;
+    font-size: 13px;
+  }
+  .settings input[type=range] { padding: 0; }
+  #keyPanel {
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+    margin-bottom: 16px;
+    display: none;
+  }
+  #keyPanel.open { display: block; }
+  #keyPanel .row { gap: 8px; }
+  #keyPanel input { flex: 1; }
+  .status {
+    margin-top: 10px;
+    font-size: 13px;
+    color: var(--muted);
+    min-height: 18px;
+  }
+  .status.err { color: var(--danger); }
+  .status.ok { color: var(--ok); }
+  .status.warn { color: #fbbf24; }
+  .iconbtn {
+    background: transparent;
+    border: 1px solid var(--border);
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .hide { display: none; }
+
+  /* Article view with word-level highlighting */
+  #article {
+    margin-top: 24px;
+    padding: 28px 32px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 20px;
+    line-height: 1.75;
+    font-family: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+    color: #d8d8d8;
+    min-height: 80px;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    position: relative;
+  }
+  #article:empty::before {
+    content: "Words will appear here as the audio is generated…";
+    color: var(--muted);
+    font-style: italic;
+    font-size: 14px;
+    font-family: -apple-system, system-ui, sans-serif;
+  }
+  .word {
+    cursor: pointer;
+    border-radius: 3px;
+    padding: 1px 2px;
+    transition: background 0.08s, color 0.08s;
+  }
+  .word:hover { background: rgba(255, 255, 255, 0.06); }
+  .word.active {
+    background: var(--highlight-bg);
+    color: #fff;
+    box-shadow: 0 0 0 1px var(--highlight);
+  }
+  .word.played {
+    color: #b8b8b8;
+  }
+  .word.pending {
+    color: #707070;
+    cursor: default;
+  }
+  .word.pending:hover { background: transparent; }
+  .word.highlighted {
+    background: rgba(253, 224, 71, 0.22);
+    color: #fef3c7;
+  }
+  .word.highlighted:hover {
+    background: rgba(253, 224, 71, 0.32);
+  }
+  .word.active.highlighted {
+    background: rgba(253, 224, 71, 0.42);
+    color: #fff;
+    box-shadow: 0 0 0 1px var(--highlight);
+  }
+
+  .speed-presets {
+    display: flex;
+    gap: 4px;
+    margin-top: 6px;
+  }
+  .speed-presets button {
+    flex: 1;
+    padding: 4px 0;
+    font-size: 11px;
+    background: var(--bg);
+    color: var(--muted);
+    min-width: 0;
+  }
+  .speed-presets button.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+
+  .ctx-menu {
+    position: fixed;
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px;
+    z-index: 100;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+    font-size: 13px;
+    min-width: 160px;
+  }
+  .ctx-menu button {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: none;
+    padding: 8px 14px;
+    border-radius: 4px;
+    cursor: pointer;
+    color: var(--text);
+    font-size: 13px;
+  }
+  .ctx-menu button:hover { background: rgba(168, 85, 247, 0.2); }
+
+  .handle {
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fbbf24;
+    border: 2px solid #fff;
+    cursor: grab;
+    z-index: 50;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+    transform: translate(-50%, -50%);
+    user-select: none;
+  }
+  .handle:active, .handle.dragging { cursor: grabbing; }
+  .handle.dragging { pointer-events: none; }
+  body.adjusting-highlight { cursor: default; }
+  body.adjusting-highlight .word:not(.highlighted):hover {
+    background: rgba(253, 224, 71, 0.10);
+  }
+</style>
+</head>
+<body>
+  <h1>
+    TTS Player v5
+    <button class="iconbtn" id="keyToggle">API Key</button>
+  </h1>
+  <div class="subtitle">ElevenLabs · progressive streaming · words highlight as they're spoken · click any word to jump</div>
+
+  <div id="keyPanel">
+    <div class="row">
+      <input type="password" id="apiKey" placeholder="sk_..." autocomplete="off">
+      <button id="saveKey">Save</button>
+      <button id="clearKey">Clear</button>
+    </div>
+    <div class="status" id="keyStatus"></div>
+    <div class="subtitle" style="margin: 8px 0 0;">Your key is stored only in this browser (localStorage) and stays on this computer. It's never sent to any server except directly to ElevenLabs to generate audio. No backend, account, or third party sits in between.</div>
+  </div>
+
+  <div class="row" style="margin-bottom: 8px; justify-content: flex-end;">
+    <button id="unwrapBtn" class="iconbtn" title="Join terminal-wrapped lines into clean paragraphs (preserves blank lines and lists)">Clean line breaks</button>
+  </div>
+
+  <textarea id="text" placeholder="Paste or type text, then click Play..."></textarea>
+
+  <div class="controls">
+    <div class="row">
+      <button id="rwBtn" title="Rewind 10 seconds" disabled>« 10s</button>
+      <button id="playBtn">Play</button>
+      <button id="ffBtn" title="Forward 10 seconds" disabled>10s »</button>
+      <div class="scrub">
+        <input type="range" id="scrub" min="0" max="1000" value="0" step="1" disabled>
+        <span class="time" id="time">0:00 / 0:00</span>
+      </div>
+      <button id="downloadBtn" class="iconbtn" disabled>Download</button>
+    </div>
+    <div class="status" id="status"></div>
+
+    <div class="settings">
+      <label>Voice
+        <select id="voice">
+          <option value="JBFqnCBsd6RMkjVDRZzb">George (default)</option>
+        </select>
+      </label>
+      <label>Model
+        <select id="model">
+          <option value="eleven_multilingual_v2" selected>Multilingual v2 (top quality)</option>
+          <option value="eleven_turbo_v2_5">Turbo v2.5 (fast)</option>
+          <option value="eleven_flash_v2_5">Flash v2.5 (fastest)</option>
+          <option value="eleven_v3">v3 (alpha)</option>
+        </select>
+      </label>
+      <label>Stability <span id="stabilityVal">0.50</span>
+        <input type="range" id="stability" min="0" max="1" step="0.05" value="0.5">
+      </label>
+      <label>Similarity <span id="similarityVal">0.75</span>
+        <input type="range" id="similarity" min="0" max="1" step="0.05" value="0.75">
+      </label>
+      <label>Style <span id="styleVal">0.00</span>
+        <input type="range" id="style" min="0" max="1" step="0.05" value="0">
+      </label>
+      <label>Speed <span id="speedVal">1.00</span>×
+        <input type="range" id="speed" min="0.5" max="2" step="0.05" value="1">
+        <div class="speed-presets" id="speedPresets">
+          <button type="button" data-speed="1">1×</button>
+          <button type="button" data-speed="1.25">1.25×</button>
+          <button type="button" data-speed="1.5">1.5×</button>
+          <button type="button" data-speed="1.75">1.75×</button>
+        </div>
+      </label>
+    </div>
+  </div>
+
+  <div id="article"></div>
+
+  <audio id="audio" class="hide"></audio>
+
+<script>
+(() => {
+  const DEFAULT_VOICE = 'JBFqnCBsd6RMkjVDRZzb';
+  const OUTPUT_FORMAT = 'mp3_44100_128';
+  const TEXT_LIMIT_SOFT = 4500; // ElevenLabs per-request limit is ~5000
+  const $ = (id) => document.getElementById(id);
+
+  const textEl = $('text');
+  const playBtn = $('playBtn');
+  const ffBtn = $('ffBtn');
+  const rwBtn = $('rwBtn');
+  const scrub = $('scrub');
+  const timeEl = $('time');
+  const statusEl = $('status');
+  const voiceSel = $('voice');
+  const modelSel = $('model');
+  const stabilityEl = $('stability');
+  const similarityEl = $('similarity');
+  const styleEl = $('style');
+  const speedEl = $('speed');
+  const stabilityVal = $('stabilityVal');
+  const similarityVal = $('similarityVal');
+  const styleVal = $('styleVal');
+  const speedVal = $('speedVal');
+  const audio = $('audio');
+  const downloadBtn = $('downloadBtn');
+  const article = $('article');
+  const unwrapBtn = $('unwrapBtn');
+
+  const keyPanel = $('keyPanel');
+  const keyToggle = $('keyToggle');
+  const apiKeyEl = $('apiKey');
+  const saveKey = $('saveKey');
+  const clearKey = $('clearKey');
+  const keyStatus = $('keyStatus');
+
+  // --- State ---
+  let voicesLoaded = false;
+  let mediaSource = null;
+  let sourceBuffer = null;
+  let bufferQueue = [];
+  let appendInProgress = false;
+  let abortController = null;
+  let isGenerating = false;
+  let currentSignature = null;
+  let rawAudioParts = [];
+
+  let words = [];            // [{ text, startTime, endTime }] — pre-rendered from input text
+  let wordSpans = [];        // DOM span refs parallel to words[]
+  let nextWordIdx = 0;       // next pre-rendered word waiting to receive timing from alignment stream
+  let alignBuf = '';         // partial-word accumulator while walking alignment chars
+  let alignStart = null;
+  let alignLastEnd = 0;
+  let lastActiveIdx = -1;
+  let userScrolledRecently = 0; // timestamp of last user-initiated scroll
+
+  // --- Persisted settings (text, voice, model, sliders) ---
+  const STORAGE = {
+    text: 'tts_text',
+    voice: 'tts_voice',
+    model: 'tts_model',
+    stability: 'tts_stability',
+    similarity: 'tts_similarity',
+    style: 'tts_style',
+    speed: 'tts_speed',
+  };
+
+  function loadSettings() {
+    const t = localStorage.getItem(STORAGE.text);
+    if (t !== null) textEl.value = t;
+    const m = localStorage.getItem(STORAGE.model);
+    if (m) modelSel.value = m;
+    const s = localStorage.getItem(STORAGE.stability);
+    if (s !== null) stabilityEl.value = s;
+    const sim = localStorage.getItem(STORAGE.similarity);
+    if (sim !== null) similarityEl.value = sim;
+    const st = localStorage.getItem(STORAGE.style);
+    if (st !== null) styleEl.value = st;
+    const sp = localStorage.getItem(STORAGE.speed);
+    if (sp !== null) speedEl.value = sp;
+    stabilityVal.textContent = parseFloat(stabilityEl.value).toFixed(2);
+    similarityVal.textContent = parseFloat(similarityEl.value).toFixed(2);
+    styleVal.textContent = parseFloat(styleEl.value).toFixed(2);
+    speedVal.textContent = parseFloat(speedEl.value).toFixed(2);
+    audio.playbackRate = parseFloat(speedEl.value);
+    // Voice is applied later, once loadVoices() has populated the dropdown.
+  }
+
+  function saveSettings() {
+    localStorage.setItem(STORAGE.text, textEl.value);
+    localStorage.setItem(STORAGE.voice, voiceSel.value);
+    localStorage.setItem(STORAGE.model, modelSel.value);
+    localStorage.setItem(STORAGE.stability, stabilityEl.value);
+    localStorage.setItem(STORAGE.similarity, similarityEl.value);
+    localStorage.setItem(STORAGE.style, styleEl.value);
+    localStorage.setItem(STORAGE.speed, speedEl.value);
+  }
+
+  loadSettings();
+
+  // --- API key ---
+  const getKey = () => localStorage.getItem('elevenlabs_tts_key') || '';
+  const setKey = (k) => localStorage.setItem('elevenlabs_tts_key', k);
+  const clearStoredKey = () => localStorage.removeItem('elevenlabs_tts_key');
+
+  function refreshKeyStatus() {
+    const k = getKey();
+    if (k) {
+      keyStatus.textContent = `Key stored: ${k.slice(0, 7)}…${k.slice(-4)}`;
+      keyStatus.className = 'status ok';
+    } else {
+      keyStatus.textContent = 'No key stored.';
+      keyStatus.className = 'status';
+    }
+  }
+  keyToggle.addEventListener('click', () => {
+    keyPanel.classList.toggle('open');
+    if (keyPanel.classList.contains('open')) {
+      apiKeyEl.value = '';
+      apiKeyEl.focus();
+      refreshKeyStatus();
+    }
+  });
+  saveKey.addEventListener('click', async () => {
+    const v = apiKeyEl.value.trim();
+    if (!v) return;
+    setKey(v);
+    apiKeyEl.value = '';
+    refreshKeyStatus();
+    voicesLoaded = false;
+    await loadVoices();
+  });
+  clearKey.addEventListener('click', () => {
+    clearStoredKey();
+    refreshKeyStatus();
+  });
+  refreshKeyStatus();
+
+  // --- Voice loading ---
+  async function loadVoices() {
+    const key = getKey();
+    if (!key || voicesLoaded) return;
+    try {
+      const res = await fetch('https://api.elevenlabs.io/v1/voices', {
+        headers: { 'xi-api-key': key },
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const voices = data.voices || [];
+      if (!voices.length) return;
+      voices.sort((a, b) => {
+        if (a.category !== b.category) return (a.category || '').localeCompare(b.category || '');
+        return (a.name || '').localeCompare(b.name || '');
+      });
+      voiceSel.innerHTML = '';
+      for (const v of voices) {
+        const opt = document.createElement('option');
+        opt.value = v.voice_id;
+        const cat = v.category ? ` [${v.category}]` : '';
+        const labels = v.labels ? ` — ${Object.values(v.labels).slice(0, 2).join(', ')}` : '';
+        opt.textContent = `${v.name}${cat}${labels}`;
+        voiceSel.appendChild(opt);
+      }
+      // Prefer a saved voice preference, else the hardcoded default.
+      const savedVoice = localStorage.getItem(STORAGE.voice);
+      const hasSaved = savedVoice && voices.find(v => v.voice_id === savedVoice);
+      const hasDefault = voices.find(v => v.voice_id === DEFAULT_VOICE);
+      if (hasSaved) voiceSel.value = savedVoice;
+      else if (hasDefault) voiceSel.value = DEFAULT_VOICE;
+      voicesLoaded = true;
+    } catch (e) {
+      console.warn('Voice load failed:', e.message);
+    }
+  }
+  if (getKey()) loadVoices();
+
+  // --- Signature ---
+  function signature() {
+    return JSON.stringify({
+      text: textEl.value.trim(),
+      voice: voiceSel.value,
+      model: modelSel.value,
+      stability: stabilityEl.value,
+      similarity: similarityEl.value,
+      style: styleEl.value,
+    });
+  }
+
+  // --- Base64 → Uint8Array ---
+  function b64ToBytes(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+
+  // --- MSE append queue (serializes appendBuffer calls) ---
+  function enqueueBuffer(bytes) {
+    bufferQueue.push(bytes);
+    pumpQueue();
+  }
+  function pumpQueue() {
+    if (appendInProgress) return;
+    if (!sourceBuffer) return;
+    if (bufferQueue.length === 0) return;
+    const next = bufferQueue.shift();
+    appendInProgress = true;
+    try {
+      sourceBuffer.appendBuffer(next);
+    } catch (e) {
+      console.warn('appendBuffer error:', e);
+      appendInProgress = false;
+      pumpQueue();
+    }
+  }
+
+  // --- Article rendering ---
+  // Pre-render the article from the ORIGINAL input text, preserving all whitespace
+  // (paragraph breaks, multiple spaces, indentation). Each non-whitespace run becomes
+  // a <span class="word pending">; whitespace runs become raw text nodes. Timing data
+  // from the streaming alignment response is assigned to these spans in order as it arrives.
+  function renderArticle(text) {
+    article.innerHTML = '';
+    words = [];
+    wordSpans = [];
+    nextWordIdx = 0;
+    const frag = document.createDocumentFragment();
+    const re = /(\s+)|(\S+)/g;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      if (m[1]) {
+        frag.appendChild(document.createTextNode(m[1]));
+      } else {
+        const span = document.createElement('span');
+        span.className = 'word pending';
+        span.textContent = m[2];
+        span.dataset.idx = String(words.length);
+        frag.appendChild(span);
+        words.push({ text: m[2], startTime: null, endTime: null });
+        wordSpans.push(span);
+      }
+    }
+    article.appendChild(frag);
+    loadHighlights();
+  }
+
+  // --- Persistent drag-to-highlight (scoped per-text) ---
+  function textKey() {
+    const t = textEl.value;
+    let h = 0;
+    for (let i = 0; i < t.length; i++) h = ((h << 5) - h + t.charCodeAt(i)) | 0;
+    return 'tts_highlights_' + h.toString(36);
+  }
+  function saveHighlights() {
+    const indices = [];
+    for (let i = 0; i < wordSpans.length; i++) {
+      if (wordSpans[i].classList.contains('highlighted')) indices.push(i);
+    }
+    try { localStorage.setItem(textKey(), JSON.stringify(indices)); } catch {}
+  }
+  function loadHighlights() {
+    try {
+      const raw = localStorage.getItem(textKey());
+      if (!raw) return;
+      const indices = JSON.parse(raw);
+      for (const i of indices) wordSpans[i]?.classList.add('highlighted');
+    } catch {}
+  }
+
+  // Walk alignment characters, detect word boundaries on whitespace, and assign
+  // each discovered word's timing to the next pre-rendered pending span (in order).
+  function consumeAlignment(alignment) {
+    const chars = alignment.characters || [];
+    const starts = alignment.character_start_times_seconds || [];
+    const ends = alignment.character_end_times_seconds || [];
+    for (let i = 0; i < chars.length; i++) {
+      const c = chars[i];
+      if (/\s/.test(c)) {
+        if (alignBuf) {
+          assignNextWord(alignStart, alignLastEnd);
+          alignBuf = '';
+          alignStart = null;
+        }
+      } else {
+        if (!alignBuf) alignStart = starts[i];
+        alignBuf += c;
+        alignLastEnd = ends[i];
+      }
+    }
+    // alignBuf may still hold a partial word that continues into the next chunk
+  }
+
+  function assignNextWord(startTime, endTime) {
+    if (nextWordIdx >= words.length) return;
+    words[nextWordIdx].startTime = startTime;
+    words[nextWordIdx].endTime = endTime;
+    wordSpans[nextWordIdx].classList.remove('pending');
+    nextWordIdx++;
+  }
+
+  function flushAlignBuf() {
+    if (alignBuf) {
+      assignNextWord(alignStart, alignLastEnd);
+      alignBuf = '';
+      alignStart = null;
+    }
+  }
+
+  // --- SSE/NDJSON parser ---
+  async function readStream(response, onChunk) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      // Split on newlines and try to parse each line
+      let nlIdx;
+      while ((nlIdx = buffer.indexOf('\n')) >= 0) {
+        let line = buffer.slice(0, nlIdx);
+        buffer = buffer.slice(nlIdx + 1);
+        line = line.trim();
+        if (!line) continue;
+        // SSE format uses "data: {...}"
+        if (line.startsWith('data:')) line = line.slice(5).trim();
+        if (line === '[DONE]') continue;
+        try {
+          const obj = JSON.parse(line);
+          await onChunk(obj);
+        } catch (e) {
+          // Partial JSON: stash it back at the front of the buffer
+          buffer = line + '\n' + buffer;
+          break;
+        }
+      }
+    }
+    // Flush any remaining buffered line
+    if (buffer.trim()) {
+      let line = buffer.trim();
+      if (line.startsWith('data:')) line = line.slice(5).trim();
+      if (line && line !== '[DONE]') {
+        try {
+          const obj = JSON.parse(line);
+          await onChunk(obj);
+        } catch {}
+      }
+    }
+  }
+
+  function setStatus(msg, cls = '') {
+    statusEl.textContent = msg;
+    statusEl.className = 'status ' + cls;
+  }
+
+  // --- Reset state for a fresh generation ---
+  function resetGeneration() {
+    if (abortController) {
+      abortController.abort();
+      abortController = null;
+    }
+    isGenerating = false;
+    currentSignature = null;
+    rawAudioParts = [];
+
+    words = [];
+    wordSpans = [];
+    nextWordIdx = 0;
+    alignBuf = '';
+    alignStart = null;
+    alignLastEnd = 0;
+    lastActiveIdx = -1;
+    article.innerHTML = '';
+
+    try {
+      if (mediaSource && mediaSource.readyState === 'open') mediaSource.endOfStream();
+    } catch {}
+    mediaSource = null;
+    sourceBuffer = null;
+    bufferQueue = [];
+    appendInProgress = false;
+    if (audio.src && audio.src.startsWith('blob:')) URL.revokeObjectURL(audio.src);
+    audio.removeAttribute('src');
+    audio.load();
+
+    playBtn.textContent = 'Play';
+    ffBtn.disabled = true;
+    rwBtn.disabled = true;
+    scrub.disabled = true;
+    scrub.value = 0;
+    downloadBtn.disabled = true;
+    updateTime();
+  }
+
+  // --- Start a single streaming request ---
+  async function startGeneration() {
+    const key = getKey();
+    if (!key) {
+      setStatus('No API key. Click "API Key" above to add one.', 'err');
+      keyPanel.classList.add('open');
+      return;
+    }
+    const text = textEl.value.trim();
+    if (!text) {
+      setStatus('Nothing to read.', 'err');
+      return;
+    }
+    if (text.length > TEXT_LIMIT_SOFT) {
+      setStatus(`Warning: ${text.length} chars exceeds ~${TEXT_LIMIT_SOFT}-char single-request limit. May fail.`, 'warn');
+    }
+    if (!('MediaSource' in window) || !MediaSource.isTypeSupported('audio/mpeg')) {
+      setStatus('Browser does not support MSE/mp3 streaming.', 'err');
+      return;
+    }
+    if (!voicesLoaded) await loadVoices();
+
+    resetGeneration();
+    renderArticle(text);
+    currentSignature = signature();
+    isGenerating = true;
+    abortController = new AbortController();
+    const mySignal = abortController.signal;
+
+    // Set up MediaSource
+    mediaSource = new MediaSource();
+    audio.src = URL.createObjectURL(mediaSource);
+    await new Promise((resolve) => mediaSource.addEventListener('sourceopen', resolve, { once: true }));
+    if (mySignal.aborted) return;
+    sourceBuffer = mediaSource.addSourceBuffer('audio/mpeg');
+    sourceBuffer.addEventListener('updateend', () => {
+      appendInProgress = false;
+      pumpQueue();
+    });
+    sourceBuffer.addEventListener('error', (e) => {
+      console.warn('sourceBuffer error', e);
+      appendInProgress = false;
+    });
+
+    ffBtn.disabled = false;
+    rwBtn.disabled = false;
+    scrub.disabled = false;
+    playBtn.textContent = 'Pause';
+    setStatus('Connecting…');
+
+    const voiceId = voiceSel.value;
+    const url = `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}/stream/with-timestamps?output_format=${OUTPUT_FORMAT}`;
+    const body = {
+      text,
+      model_id: modelSel.value,
+      voice_settings: {
+        stability: parseFloat(stabilityEl.value),
+        similarity_boost: parseFloat(similarityEl.value),
+        style: parseFloat(styleEl.value),
+        use_speaker_boost: true,
+      },
+    };
+
+    let startedPlayback = false;
+    let totalCharsAligned = 0;
+
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'xi-api-key': key,
+          'Content-Type': 'application/json',
+          'Accept': 'text/event-stream',
+        },
+        body: JSON.stringify(body),
+        signal: mySignal,
+      });
+      if (!res.ok) {
+        let msg = `HTTP ${res.status}`;
+        try {
+          const err = await res.json();
+          msg = err.detail?.message || err.detail || err.message || JSON.stringify(err);
+        } catch {}
+        throw new Error(msg);
+      }
+      setStatus('Streaming…');
+
+      await readStream(res, async (obj) => {
+        if (mySignal.aborted) return;
+        // Audio bytes
+        if (obj.audio_base64) {
+          const bytes = b64ToBytes(obj.audio_base64);
+          rawAudioParts.push(bytes);
+          enqueueBuffer(bytes);
+          if (!startedPlayback) {
+            startedPlayback = true;
+            // Wait a tick for first append to land, then play
+            setTimeout(() => audio.play().catch((e) => console.warn('play failed:', e)), 50);
+            downloadBtn.disabled = false;
+          }
+        }
+        // Alignment — prefer raw `alignment` (maps to input text, not normalized form),
+        // so word boundaries match the pre-rendered spans 1:1.
+        const al = obj.alignment || obj.normalized_alignment;
+        if (al && al.characters) {
+          totalCharsAligned += al.characters.length;
+          consumeAlignment(al);
+        }
+      });
+
+      // End of stream
+      flushAlignBuf();
+      // Wait for buffer queue to drain before endOfStream
+      const drain = () => new Promise((resolve) => {
+        if (!appendInProgress && bufferQueue.length === 0) return resolve();
+        const check = () => {
+          if (!appendInProgress && bufferQueue.length === 0) resolve();
+          else setTimeout(check, 30);
+        };
+        check();
+      });
+      await drain();
+      try {
+        if (mediaSource.readyState === 'open') mediaSource.endOfStream();
+      } catch {}
+      setStatus(`Ready · ${words.length} words · ${fmt(getDuration())}`, 'ok');
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+      setStatus(`Error: ${e.message}`, 'err');
+    } finally {
+      isGenerating = false;
+    }
+  }
+
+  // --- Play button: single entry point ---
+  async function handlePlayClick() {
+    const sig = signature();
+    if (sig === currentSignature && audio.src) {
+      if (audio.paused) audio.play();
+      else audio.pause();
+      return;
+    }
+    await startGeneration();
+  }
+
+  // --- Playback helpers ---
+  function fmt(s) {
+    if (!isFinite(s) || s < 0) s = 0;
+    const m = Math.floor(s / 60);
+    const sec = Math.floor(s % 60);
+    return `${m}:${sec.toString().padStart(2, '0')}`;
+  }
+
+  function getDuration() {
+    // During streaming, audio.duration can be Infinity — prefer the last TIMED word's end.
+    if (nextWordIdx > 0) {
+      const last = words[nextWordIdx - 1].endTime;
+      if (isFinite(last) && last > 0) return Math.max(last, audio.currentTime || 0);
+    }
+    if (isFinite(audio.duration) && audio.duration > 0) return audio.duration;
+    if (audio.buffered && audio.buffered.length > 0) return audio.buffered.end(audio.buffered.length - 1);
+    return 0;
+  }
+
+  let scrubbing = false;
+
+  function updateTime() {
+    const cur = audio.currentTime || 0;
+    const dur = getDuration();
+    const suffix = isGenerating ? ' …' : '';
+    timeEl.textContent = `${fmt(cur)} / ${fmt(dur)}${suffix}`;
+    if (dur > 0 && !scrubbing) {
+      scrub.value = Math.round((cur / dur) * 1000);
+    }
+  }
+
+  // --- Word highlighting ---
+  // Only search over words that already have timing (indices < nextWordIdx).
+  // Pending words get filled in as the alignment stream arrives.
+  function findWordAt(t) {
+    if (nextWordIdx === 0) return -1;
+    let lo = 0, hi = nextWordIdx - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const w = words[mid];
+      if (w.endTime < t) lo = mid + 1;
+      else if (w.startTime > t) hi = mid - 1;
+      else return mid;
+    }
+    return Math.max(0, Math.min(lo - 1, nextWordIdx - 1));
+  }
+
+  function syncHighlight() {
+    if (!words.length) return;
+    const t = audio.currentTime || 0;
+    const idx = findWordAt(t);
+    if (idx === lastActiveIdx) return;
+
+    if (lastActiveIdx >= 0 && wordSpans[lastActiveIdx]) {
+      wordSpans[lastActiveIdx].classList.remove('active');
+      wordSpans[lastActiveIdx].classList.add('played');
+    }
+    // If we moved backwards, strip "played" from words past the new index
+    if (idx < lastActiveIdx) {
+      for (let i = idx; i < wordSpans.length; i++) {
+        wordSpans[i]?.classList.remove('played');
+      }
+    }
+    if (idx >= 0 && wordSpans[idx]) {
+      wordSpans[idx].classList.add('active');
+      wordSpans[idx].classList.remove('played');
+      maybeScrollTo(wordSpans[idx]);
+    }
+    lastActiveIdx = idx;
+  }
+
+  function maybeScrollTo(el) {
+    // Respect the user if they scrolled manually in the last 2s
+    if (Date.now() - userScrolledRecently < 2000) return;
+    const rect = el.getBoundingClientRect();
+    const vh = window.innerHeight;
+    // Only scroll if the word is outside the comfortable middle band
+    if (rect.top < vh * 0.2 || rect.bottom > vh * 0.8) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+
+  // Track user scrolling so we don't fight them
+  let scrollTimer = null;
+  window.addEventListener('wheel', () => { userScrolledRecently = Date.now(); }, { passive: true });
+  window.addEventListener('touchmove', () => { userScrolledRecently = Date.now(); }, { passive: true });
+
+  audio.addEventListener('timeupdate', () => { updateTime(); syncHighlight(); });
+  audio.addEventListener('durationchange', updateTime);
+  audio.addEventListener('progress', updateTime);
+  audio.addEventListener('seeking', syncHighlight);
+  audio.addEventListener('seeked', syncHighlight);
+  audio.addEventListener('play', () => { playBtn.textContent = 'Pause'; });
+  audio.addEventListener('pause', () => { playBtn.textContent = 'Play'; });
+  audio.addEventListener('ended', () => { playBtn.textContent = 'Play'; });
+
+  playBtn.addEventListener('click', handlePlayClick);
+  ffBtn.addEventListener('click', () => {
+    const dur = getDuration();
+    audio.currentTime = Math.min(dur, (audio.currentTime || 0) + 10);
+  });
+  rwBtn.addEventListener('click', () => {
+    audio.currentTime = Math.max(0, (audio.currentTime || 0) - 10);
+  });
+  scrub.addEventListener('input', () => {
+    scrubbing = true;
+    const dur = getDuration();
+    const t = (scrub.value / 1000) * dur;
+    timeEl.textContent = `${fmt(t)} / ${fmt(dur)}${isGenerating ? ' …' : ''}`;
+  });
+  scrub.addEventListener('change', () => {
+    const dur = getDuration();
+    const target = (scrub.value / 1000) * dur;
+    try { audio.currentTime = target; } catch {}
+    scrubbing = false;
+  });
+
+  // --- Context menu for highlighted words (right-click to remove) ---
+  const ctxMenu = document.createElement('div');
+  ctxMenu.className = 'ctx-menu hide';
+  document.body.appendChild(ctxMenu);
+
+  function showCtxMenu(x, y, items) {
+    ctxMenu.innerHTML = '';
+    for (const { label, onClick } of items) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        hideCtxMenu();
+        onClick();
+      });
+      ctxMenu.appendChild(b);
+    }
+    // Show first so we can measure, then clamp to viewport
+    ctxMenu.style.left = '0px';
+    ctxMenu.style.top = '0px';
+    ctxMenu.classList.remove('hide');
+    const rect = ctxMenu.getBoundingClientRect();
+    const maxX = window.innerWidth - rect.width - 8;
+    const maxY = window.innerHeight - rect.height - 8;
+    ctxMenu.style.left = Math.min(x, maxX) + 'px';
+    ctxMenu.style.top = Math.min(y, maxY) + 'px';
+  }
+  function hideCtxMenu() {
+    ctxMenu.classList.add('hide');
+  }
+  document.addEventListener('click', (e) => {
+    if (!ctxMenu.classList.contains('hide') && !ctxMenu.contains(e.target)) {
+      hideCtxMenu();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      hideCtxMenu();
+      exitAdjustMode();
+    }
+  });
+  window.addEventListener('scroll', hideCtxMenu, true);
+
+  function findHighlightRun(idx) {
+    let lo = idx, hi = idx;
+    while (lo > 0 && wordSpans[lo - 1]?.classList.contains('highlighted')) lo--;
+    while (hi < wordSpans.length - 1 && wordSpans[hi + 1]?.classList.contains('highlighted')) hi++;
+    return [lo, hi];
+  }
+
+  function removeHighlightRun(idx) {
+    const [lo, hi] = findHighlightRun(idx);
+    for (let i = lo; i <= hi; i++) wordSpans[i]?.classList.remove('highlighted');
+    saveHighlights();
+  }
+
+  // Copy the text of the highlighted run under `idx` to the clipboard. Read-only:
+  // does not touch the highlight, audio, or persisted state. Words are rejoined
+  // with single spaces (original line breaks / extra spaces are normalized).
+  function copyHighlightRun(idx) {
+    const [lo, hi] = findHighlightRun(idx);
+    const text = words.slice(lo, hi + 1).map(w => w.text).join(' ');
+    if (!text) return;
+    // Prefer the async Clipboard API (available in secure contexts, incl. file://
+    // in Chrome); fall back to a hidden textarea + execCommand for older contexts.
+    const fallbackCopy = () => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch {}
+      ta.remove();
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).catch(fallbackCopy);
+    } else {
+      fallbackCopy();
+    }
+  }
+
+  // --- Adjust-highlight mode: draggable handles at the ends of a run ---
+  let adjustState = null;  // { lo, hi, startHandle, endHandle }
+  let dragKind = null;      // 'start' | 'end' | null
+
+  function enterAdjustMode(clickedIdx) {
+    exitAdjustMode();
+    const [lo, hi] = findHighlightRun(clickedIdx);
+    adjustState = { lo, hi };
+    adjustState.startHandle = makeHandle('start');
+    adjustState.endHandle = makeHandle('end');
+    article.appendChild(adjustState.startHandle);
+    article.appendChild(adjustState.endHandle);
+    positionHandles();
+    document.body.classList.add('adjusting-highlight');
+    window.addEventListener('resize', positionHandles);
+    window.addEventListener('scroll', positionHandles, true);
+  }
+
+  function makeHandle(kind) {
+    const h = document.createElement('div');
+    h.className = 'handle ' + kind;
+    h.dataset.kind = kind;
+    h.addEventListener('mousedown', onHandleMouseDown);
+    return h;
+  }
+
+  function positionHandles() {
+    if (!adjustState) return;
+    const { lo, hi, startHandle, endHandle } = adjustState;
+    const articleRect = article.getBoundingClientRect();
+    const loRect = wordSpans[lo]?.getBoundingClientRect();
+    const hiRect = wordSpans[hi]?.getBoundingClientRect();
+    if (!loRect || !hiRect) return;
+    startHandle.style.left = (loRect.left - articleRect.left) + 'px';
+    startHandle.style.top  = (loRect.bottom - articleRect.top) + 'px';
+    endHandle.style.left   = (hiRect.right - articleRect.left) + 'px';
+    endHandle.style.top    = (hiRect.bottom - articleRect.top) + 'px';
+  }
+
+  function onHandleMouseDown(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!adjustState) return;
+    dragKind = e.currentTarget.dataset.kind;
+    adjustState.startHandle.classList.add('dragging');
+    adjustState.endHandle.classList.add('dragging');
+    document.addEventListener('mousemove', onHandleMouseMove);
+    document.addEventListener('mouseup', onHandleMouseUp);
+  }
+
+  function onHandleMouseMove(e) {
+    if (!dragKind || !adjustState) return;
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    if (!el) return;
+    const span = el.closest && el.closest('.word');
+    if (!span) return;
+    const idx = parseInt(span.dataset.idx, 10);
+    if (isNaN(idx)) return;
+    let { lo, hi } = adjustState;
+    if (dragKind === 'start') {
+      if (idx > hi) return;
+      if (idx !== lo) updateAdjustRange(idx, hi);
+    } else {
+      if (idx < lo) return;
+      if (idx !== hi) updateAdjustRange(lo, idx);
+    }
+  }
+
+  function onHandleMouseUp() {
+    dragKind = null;
+    if (adjustState) {
+      adjustState.startHandle.classList.remove('dragging');
+      adjustState.endHandle.classList.remove('dragging');
+    }
+    document.removeEventListener('mousemove', onHandleMouseMove);
+    document.removeEventListener('mouseup', onHandleMouseUp);
+    saveHighlights();
+  }
+
+  function updateAdjustRange(newLo, newHi) {
+    if (!adjustState) return;
+    const { lo: oldLo, hi: oldHi } = adjustState;
+    for (let i = oldLo; i <= oldHi; i++) {
+      if (i < newLo || i > newHi) wordSpans[i]?.classList.remove('highlighted');
+    }
+    for (let i = newLo; i <= newHi; i++) {
+      wordSpans[i]?.classList.add('highlighted');
+    }
+    adjustState.lo = newLo;
+    adjustState.hi = newHi;
+    positionHandles();
+  }
+
+  function exitAdjustMode() {
+    if (!adjustState) {
+      document.body.classList.remove('adjusting-highlight');
+      return;
+    }
+    adjustState.startHandle?.remove();
+    adjustState.endHandle?.remove();
+    adjustState = null;
+    dragKind = null;
+    document.removeEventListener('mousemove', onHandleMouseMove);
+    document.removeEventListener('mouseup', onHandleMouseUp);
+    window.removeEventListener('resize', positionHandles);
+    window.removeEventListener('scroll', positionHandles, true);
+    document.body.classList.remove('adjusting-highlight');
+    saveHighlights();
+  }
+
+  // Exit adjust mode when user clicks outside the handles / current run
+  document.addEventListener('mousedown', (e) => {
+    if (!adjustState) return;
+    if (e.target.closest('.handle')) return;
+    const span = e.target.closest && e.target.closest('.word');
+    if (span) {
+      const idx = parseInt(span.dataset.idx, 10);
+      if (!isNaN(idx) && idx >= adjustState.lo && idx <= adjustState.hi) return;
+    }
+    exitAdjustMode();
+  }, true);
+
+  article.addEventListener('contextmenu', (e) => {
+    const span = e.target.closest('.word.highlighted');
+    if (!span) return;
+    e.preventDefault();
+    const idx = parseInt(span.dataset.idx, 10);
+    if (isNaN(idx)) return;
+    showCtxMenu(e.clientX, e.clientY, [
+      { label: 'Copy', onClick: () => copyHighlightRun(idx) },
+      { label: 'Adjust highlight', onClick: () => enterAdjustMode(idx) },
+      { label: 'Remove highlight', onClick: () => removeHighlightRun(idx) },
+    ]);
+  });
+
+  // Drag-to-highlight: on mouseup, if the native selection covers one or more
+  // word spans, toggle the .highlighted class on them. If every intersected
+  // word is already highlighted, we remove (un-highlight); otherwise we add.
+  // After a highlight action, the next click event is suppressed so it
+  // doesn't also fire click-to-seek.
+  let suppressNextClick = false;
+  article.addEventListener('mouseup', () => {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
+    const range = sel.getRangeAt(0);
+    if (!article.contains(range.commonAncestorContainer) &&
+        range.commonAncestorContainer !== article) return;
+    const intersecting = [];
+    for (const span of wordSpans) {
+      if (range.intersectsNode(span)) intersecting.push(span);
+    }
+    if (intersecting.length === 0) return;
+    const allOn = intersecting.every(s => s.classList.contains('highlighted'));
+    for (const s of intersecting) {
+      if (allOn) s.classList.remove('highlighted');
+      else s.classList.add('highlighted');
+    }
+    saveHighlights();
+    sel.removeAllRanges();
+    suppressNextClick = true;
+  });
+
+  // Click-to-seek on any word in the article (only works on words that have timing)
+  article.addEventListener('click', (e) => {
+    if (suppressNextClick) { suppressNextClick = false; return; }
+    const span = e.target.closest('.word');
+    if (!span) return;
+    const idx = parseInt(span.dataset.idx, 10);
+    if (isNaN(idx) || !words[idx] || words[idx].startTime == null) return;
+    try { audio.currentTime = words[idx].startTime; } catch {}
+    if (audio.paused) audio.play().catch(() => {});
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (document.activeElement === textEl || document.activeElement === apiKeyEl) return;
+    if (e.code === 'Space') { e.preventDefault(); playBtn.click(); }
+    else if (e.code === 'ArrowRight') { e.preventDefault(); if (!ffBtn.disabled) ffBtn.click(); }
+    else if (e.code === 'ArrowLeft') { e.preventDefault(); if (!rwBtn.disabled) rwBtn.click(); }
+  });
+
+  function valUpdate() {
+    stabilityVal.textContent = parseFloat(stabilityEl.value).toFixed(2);
+    similarityVal.textContent = parseFloat(similarityEl.value).toFixed(2);
+    styleVal.textContent = parseFloat(styleEl.value).toFixed(2);
+    invalidate();
+  }
+  stabilityEl.addEventListener('input', valUpdate);
+  similarityEl.addEventListener('input', valUpdate);
+  styleEl.addEventListener('input', valUpdate);
+  // Speed is client-side only (audio.playbackRate) — no regeneration needed,
+  // so it skips invalidate() and is saved independently.
+  function applySpeed(v) {
+    speedEl.value = String(v);
+    speedVal.textContent = parseFloat(v).toFixed(2);
+    audio.playbackRate = parseFloat(v);
+    localStorage.setItem(STORAGE.speed, String(v));
+    updateSpeedPresetActive();
+  }
+  function updateSpeedPresetActive() {
+    const cur = parseFloat(speedEl.value);
+    for (const btn of document.querySelectorAll('#speedPresets button')) {
+      const v = parseFloat(btn.dataset.speed);
+      btn.classList.toggle('active', Math.abs(v - cur) < 0.001);
+    }
+  }
+  speedEl.addEventListener('input', () => applySpeed(speedEl.value));
+  document.getElementById('speedPresets').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-speed]');
+    if (!btn) return;
+    e.preventDefault();
+    applySpeed(btn.dataset.speed);
+  });
+  updateSpeedPresetActive();
+  voiceSel.addEventListener('change', invalidate);
+  modelSel.addEventListener('change', invalidate);
+  textEl.addEventListener('input', invalidate);
+
+  function invalidate() {
+    saveSettings();
+    if (currentSignature && signature() !== currentSignature) {
+      setStatus('Inputs changed — Play will regenerate.');
+    }
+  }
+
+  // --- Clean terminal-wrapped text ---
+  // Terminals hard-wrap a single logical paragraph across many lines (no blank
+  // line between them, often with a hanging-indent space). Join those soft-wrapped
+  // lines back into one, but keep blank lines (real paragraph breaks) and list /
+  // blockquote / heading lines as their own blocks.
+  function unwrapTerminalText(text) {
+    // Normalize the front of each line: drop indentation and the blockquote "bar"
+    // glyphs (▎ ┃ │ ▏ ‖ ¦ etc.) that terminals prefix onto wrapped quote lines.
+    // Also trim trailing whitespace. Leading-only so mid-line content is untouched.
+    const BARS = '\\u2502\\u2503\\u250A\\u250B\\u2506\\u2507\\u258E\\u258F\\u2590\\u2595\\u00A6\\u2016\\u2223';
+    const barRe = new RegExp('[' + BARS + ']', 'g');
+    const lines = text.split('\n').map(l =>
+      l.replace(barRe, ' ')   // drop quote-bar glyphs anywhere on the line
+       .replace(/\s+/g, ' ')  // normalize ALL whitespace (incl. NBSP/Unicode spaces) to one space
+       .replace(/^ +/, '')    // strip leading indentation
+       .replace(/ +$/, '')    // strip trailing whitespace
+    );
+    const out = [];
+    let para = '';
+    const isBlank = (l) => !l;
+    const startsBlock = (l) =>
+      /^([-*•–·]|\d+[.)])\s+/.test(l) ||  // bullets / numbered items
+      /^>/.test(l) ||                      // blockquote
+      /^#{1,6}\s/.test(l);                 // heading
+    const flush = () => { if (para) { out.push(para); para = ''; } };
+    for (const line of lines) {
+      if (isBlank(line)) { flush(); out.push(''); }
+      else if (startsBlock(line)) { flush(); para = line; }
+      else if (para) para += ' ' + line;
+      else para = line;
+    }
+    flush();
+    return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  unwrapBtn.addEventListener('click', () => {
+    const cleaned = unwrapTerminalText(textEl.value);
+    if (cleaned === textEl.value) { setStatus('Nothing to clean.', ''); return; }
+    // Replace via execCommand so the browser's native Cmd+Z still works; fall back
+    // to a direct assignment if the command isn't supported.
+    textEl.focus();
+    textEl.select();
+    let ok = false;
+    try { ok = document.execCommand('insertText', false, cleaned); } catch {}
+    if (!ok) textEl.value = cleaned;
+    textEl.setSelectionRange(0, 0);
+    invalidate();
+  });
+
+  downloadBtn.addEventListener('click', () => {
+    if (!rawAudioParts.length) return;
+    const combined = new Blob(rawAudioParts, { type: 'audio/mpeg' });
+    const url = URL.createObjectURL(combined);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `tts-elevenlabs-${Date.now()}.mp3`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+.DS_Store
+node_modules/
+.env
+.env.local
+*.log
+
+# Local working notes — kept on disk, not published
+docs/
+thoughts/
