@@ -31,7 +31,7 @@ The key is stored in this browser's localStorage only and is sent only to `api.e
 - Speed control (client-side playback rate) with 1x to 1.75x presets.
 - "Clean line breaks" button to rejoin terminal-wrapped text into clean paragraphs.
 - Download the generated audio as an MP3.
-- Keyboard shortcuts: Space to play/pause, arrow keys to skip 10 seconds.
+- Keyboard shortcuts: Space to play/pause, arrow keys to skip 10 seconds, Command+arrow keys to adjust speed.
 - Text and settings persist in localStorage between sessions.
 
 ## Notes

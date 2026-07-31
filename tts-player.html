@@ -149,6 +149,16 @@
     font-size: 12px;
   }
   .hide { display: none; }
+  #fileName {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 10px;
+    font-family: inherit;
+    font-size: 13px;
+  }
+  #fileName:focus { outline: none; border-color: var(--accent); }
 
   /* Article view with word-level highlighting */
   #article {
@@ -289,21 +299,24 @@
   </div>
 
   <div class="row" style="margin-bottom: 8px; justify-content: flex-end;">
-    <button id="unwrapBtn" class="iconbtn" title="Join terminal-wrapped lines into clean paragraphs (preserves blank lines and lists)">Clean line breaks</button>
+    <button id="unwrapBtn" class="iconbtn" title="Clean Obsidian/Markdown syntax and join terminal-wrapped lines into paragraphs">Clean line breaks</button>
   </div>
 
   <textarea id="text" placeholder="Paste or type text, then click Play..."></textarea>
 
   <div class="controls">
     <div class="row">
-      <button id="rwBtn" title="Rewind 10 seconds" disabled>« 10s</button>
+      <button id="rwBtn" title="Rewind 5 seconds" disabled>« 5s</button>
       <button id="playBtn">Play</button>
-      <button id="ffBtn" title="Forward 10 seconds" disabled>10s »</button>
+      <button id="ffBtn" title="Forward 5 seconds" disabled>5s »</button>
       <div class="scrub">
         <input type="range" id="scrub" min="0" max="1000" value="0" step="1" disabled>
         <span class="time" id="time">0:00 / 0:00</span>
       </div>
+      <input type="text" id="fileName" placeholder="session name" style="width:140px;">
       <button id="downloadBtn" class="iconbtn" disabled>Download</button>
+      <button id="loadSessionBtn" class="iconbtn">Load Session</button>
+      <input type="file" id="loadSessionFiles" multiple accept="audio/*,.json,application/json" style="display:none">
     </div>
     <div class="status" id="status"></div>
 
@@ -351,7 +364,9 @@
   const DEFAULT_VOICE = 'JBFqnCBsd6RMkjVDRZzb';
   const OUTPUT_FORMAT = 'mp3_44100_128';
   const TEXT_LIMIT_SOFT = 4500; // ElevenLabs per-request limit is ~5000
+  const KEYBOARD_SPEED_STEP = 0.25;
   const $ = (id) => document.getElementById(id);
+  const CLEAN_HEADING_MARK = '\uE000';
 
   const textEl = $('text');
   const playBtn = $('playBtn');
@@ -372,6 +387,9 @@
   const speedVal = $('speedVal');
   const audio = $('audio');
   const downloadBtn = $('downloadBtn');
+  const fileNameEl = $('fileName');
+  const loadSessionBtn = $('loadSessionBtn');
+  const loadSessionFiles = $('loadSessionFiles');
   const article = $('article');
   const unwrapBtn = $('unwrapBtn');
 
@@ -986,10 +1004,10 @@
   playBtn.addEventListener('click', handlePlayClick);
   ffBtn.addEventListener('click', () => {
     const dur = getDuration();
-    audio.currentTime = Math.min(dur, (audio.currentTime || 0) + 10);
+    audio.currentTime = Math.min(dur, (audio.currentTime || 0) + 5);
   });
   rwBtn.addEventListener('click', () => {
-    audio.currentTime = Math.max(0, (audio.currentTime || 0) - 10);
+    audio.currentTime = Math.max(0, (audio.currentTime || 0) - 5);
   });
   scrub.addEventListener('input', () => {
     scrubbing = true;
@@ -1261,7 +1279,18 @@
   });
 
   document.addEventListener('keydown', (e) => {
+    // Cmd/Ctrl+Enter plays from anywhere, including while typing in the textarea
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      e.preventDefault();
+      handlePlayClick();
+      return;
+    }
     if (document.activeElement === textEl || document.activeElement === apiKeyEl) return;
+    if (e.metaKey && (e.code === 'ArrowRight' || e.code === 'ArrowLeft')) {
+      e.preventDefault();
+      nudgeSpeed(e.code === 'ArrowRight' ? 1 : -1);
+      return;
+    }
     if (e.code === 'Space') { e.preventDefault(); playBtn.click(); }
     else if (e.code === 'ArrowRight') { e.preventDefault(); if (!ffBtn.disabled) ffBtn.click(); }
     else if (e.code === 'ArrowLeft') { e.preventDefault(); if (!rwBtn.disabled) rwBtn.click(); }
@@ -1278,12 +1307,27 @@
   styleEl.addEventListener('input', valUpdate);
   // Speed is client-side only (audio.playbackRate) — no regeneration needed,
   // so it skips invalidate() and is saved independently.
+  function clampedSpeed(v) {
+    const raw = parseFloat(v);
+    const fallback = parseFloat(speedEl.defaultValue) || 1;
+    const min = parseFloat(speedEl.min);
+    const max = parseFloat(speedEl.max);
+    return Math.min(
+      Number.isFinite(max) ? max : Infinity,
+      Math.max(Number.isFinite(min) ? min : 0, Number.isFinite(raw) ? raw : fallback)
+    );
+  }
   function applySpeed(v) {
-    speedEl.value = String(v);
-    speedVal.textContent = parseFloat(v).toFixed(2);
-    audio.playbackRate = parseFloat(v);
-    localStorage.setItem(STORAGE.speed, String(v));
+    const speed = Number(clampedSpeed(v).toFixed(2));
+    speedEl.value = String(speed);
+    speedVal.textContent = speed.toFixed(2);
+    audio.playbackRate = speed;
+    localStorage.setItem(STORAGE.speed, String(speed));
     updateSpeedPresetActive();
+  }
+  function nudgeSpeed(direction) {
+    const cur = parseFloat(speedEl.value);
+    applySpeed((Number.isFinite(cur) ? cur : 1) + (direction * KEYBOARD_SPEED_STEP));
   }
   function updateSpeedPresetActive() {
     const cur = parseFloat(speedEl.value);
@@ -1311,6 +1355,36 @@
     }
   }
 
+  function displayTextForWikiLink(rawTarget) {
+    const target = rawTarget.trim();
+    const aliasIdx = target.indexOf('|');
+    if (aliasIdx !== -1) return target.slice(aliasIdx + 1).trim();
+    const withoutBlock = target.replace(/\^[^#|]+$/, '');
+    const headingIdx = withoutBlock.indexOf('#');
+    if (headingIdx !== -1) {
+      const heading = withoutBlock.slice(headingIdx + 1).trim();
+      if (heading) return heading;
+    }
+    const path = headingIdx === -1 ? withoutBlock : withoutBlock.slice(0, headingIdx);
+    return path.split('/').pop().trim();
+  }
+
+  function cleanMarkdownForSpeech(text) {
+    return text
+      .replace(/^\s*```.*$/gm, '')
+      .replace(/^\s{0,3}#{1,6}\s+(.+)$/gm, (_, heading) => CLEAN_HEADING_MARK + heading.toUpperCase())
+      .replace(/!\[\[[^\]]+\]\]/g, 'image')
+      .replace(/!\[[^\]]*\]\([^)]+\)/g, 'image')
+      .replace(/\[\[([^\]]+)\]\]/g, (_, target) => displayTextForWikiLink(target))
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/(^|[^=])==([^=\n]+)==(?=[^=]|$)/g, '$1$2')
+      .replace(/`([^`\n]+)`/g, '$1')
+      .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+      .replace(/(\*\*|__)(.*?)\1/g, '$2')
+      .replace(/(\*|_)(.*?)\1/g, '$2')
+      .replace(/~~(.*?)~~/g, '$1');
+  }
+
   // --- Clean terminal-wrapped text ---
   // Terminals hard-wrap a single logical paragraph across many lines (no blank
   // line between them, often with a hanging-indent space). Join those soft-wrapped
@@ -1322,7 +1396,7 @@
     // Also trim trailing whitespace. Leading-only so mid-line content is untouched.
     const BARS = '\\u2502\\u2503\\u250A\\u250B\\u2506\\u2507\\u258E\\u258F\\u2590\\u2595\\u00A6\\u2016\\u2223';
     const barRe = new RegExp('[' + BARS + ']', 'g');
-    const lines = text.split('\n').map(l =>
+    const lines = cleanMarkdownForSpeech(text).split('\n').map(l =>
       l.replace(barRe, ' ')   // drop quote-bar glyphs anywhere on the line
        .replace(/\s+/g, ' ')  // normalize ALL whitespace (incl. NBSP/Unicode spaces) to one space
        .replace(/^ +/, '')    // strip leading indentation
@@ -1331,14 +1405,16 @@
     const out = [];
     let para = '';
     const isBlank = (l) => !l;
+    const isHeading = (l) => l.startsWith(CLEAN_HEADING_MARK);
     const startsBlock = (l) =>
+      isHeading(l) ||
       /^([-*•–·]|\d+[.)])\s+/.test(l) ||  // bullets / numbered items
       /^>/.test(l) ||                      // blockquote
       /^#{1,6}\s/.test(l);                 // heading
-    const flush = () => { if (para) { out.push(para); para = ''; } };
+    const flush = () => { if (para) { out.push(para.replace(CLEAN_HEADING_MARK, '')); para = ''; } };
     for (const line of lines) {
       if (isBlank(line)) { flush(); out.push(''); }
-      else if (startsBlock(line)) { flush(); para = line; }
+      else if (startsBlock(line)) { flush(); para = line; if (isHeading(line)) flush(); }
       else if (para) para += ' ' + line;
       else para = line;
     }
@@ -1360,15 +1436,138 @@
     invalidate();
   });
 
-  downloadBtn.addEventListener('click', () => {
-    if (!rawAudioParts.length) return;
-    const combined = new Blob(rawAudioParts, { type: 'audio/mpeg' });
-    const url = URL.createObjectURL(combined);
+  // Shared base name for the audio + transcript download pair, so a user can
+  // name a session once and get two files that match (e.g. "my-note.mp3" /
+  // "my-note.transcript.json"). Falls back to a timestamp when left blank.
+  function baseFileName() {
+    const v = fileNameEl.value.trim();
+    if (!v) return `tts-elevenlabs-${Date.now()}`;
+    return v.replace(/[\\/:*?"<>|]+/g, '-');
+  }
+
+  // Downloading pairs an mp3 with a transcript JSON sidecar under the same
+  // base name (the original text plus per-word start/end times and the
+  // settings used to generate it), so a session can be reloaded later with
+  // full word-sync highlighting and no new API call.
+  function downloadJSON(obj, filename) {
+    const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `tts-elevenlabs-${Date.now()}.mp3`;
+    a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  downloadBtn.addEventListener('click', () => {
+    if (!rawAudioParts.length) return;
+    const name = baseFileName();
+
+    const combined = new Blob(rawAudioParts, { type: 'audio/mpeg' });
+    const audioUrl = URL.createObjectURL(combined);
+    const a = document.createElement('a');
+    a.href = audioUrl;
+    a.download = `${name}.mp3`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(audioUrl), 1000);
+
+    if (words.length) {
+      const transcript = {
+        version: 1,
+        text: textEl.value,
+        voice: voiceSel.value,
+        model: modelSel.value,
+        settings: {
+          stability: parseFloat(stabilityEl.value),
+          similarity: parseFloat(similarityEl.value),
+          style: parseFloat(styleEl.value),
+        },
+        words,
+      };
+      downloadJSON(transcript, `${name}.transcript.json`);
+    }
+  });
+
+  // Re-render the article from a saved transcript: same whitespace-preserving
+  // walk as renderArticle(), but timing is assigned immediately from the
+  // saved words[] instead of waiting on a streaming alignment response.
+  function renderArticleFromTranscript(transcript) {
+    article.innerHTML = '';
+    words = [];
+    wordSpans = [];
+    const frag = document.createDocumentFragment();
+    const re = /(\s+)|(\S+)/g;
+    let m;
+    let i = 0;
+    while ((m = re.exec(transcript.text)) !== null) {
+      if (m[1]) {
+        frag.appendChild(document.createTextNode(m[1]));
+      } else {
+        const saved = transcript.words[i];
+        const span = document.createElement('span');
+        span.className = 'word';
+        if (!saved) span.classList.add('pending');
+        span.textContent = m[2];
+        span.dataset.idx = String(words.length);
+        frag.appendChild(span);
+        words.push({
+          text: m[2],
+          startTime: saved ? saved.startTime : null,
+          endTime: saved ? saved.endTime : null,
+        });
+        wordSpans.push(span);
+        i++;
+      }
+    }
+    article.appendChild(frag);
+    nextWordIdx = words.length;
+    loadHighlights();
+  }
+
+  function loadSession(audioFile, transcript) {
+    resetGeneration();
+    textEl.value = transcript.text;
+    if (transcript.voice) voiceSel.value = transcript.voice;
+    if (transcript.model) modelSel.value = transcript.model;
+    if (transcript.settings) {
+      if (transcript.settings.stability != null) stabilityEl.value = transcript.settings.stability;
+      if (transcript.settings.similarity != null) similarityEl.value = transcript.settings.similarity;
+      if (transcript.settings.style != null) styleEl.value = transcript.settings.style;
+      valUpdate();
+    }
+    saveSettings();
+
+    renderArticleFromTranscript(transcript);
+
+    rawAudioParts = [audioFile];
+    if (audio.src && audio.src.startsWith('blob:')) URL.revokeObjectURL(audio.src);
+    audio.src = URL.createObjectURL(audioFile);
+    audio.load();
+
+    currentSignature = signature();
+    ffBtn.disabled = false;
+    rwBtn.disabled = false;
+    scrub.disabled = false;
+    downloadBtn.disabled = false;
+    setStatus(`Loaded session · ${words.length} words`, 'ok');
+  }
+
+  loadSessionBtn.addEventListener('click', () => loadSessionFiles.click());
+  loadSessionFiles.addEventListener('change', async () => {
+    const files = Array.from(loadSessionFiles.files || []);
+    loadSessionFiles.value = '';
+    const audioFile = files.find(f => f.type.startsWith('audio/') || /\.(mp3|m4a|wav|ogg)$/i.test(f.name));
+    const jsonFile = files.find(f => f !== audioFile && (f.type === 'application/json' || /\.json$/i.test(f.name)));
+    if (!audioFile || !jsonFile) {
+      setStatus('Select both the audio file and its .transcript.json to load a session.', 'err');
+      return;
+    }
+    try {
+      const transcript = JSON.parse(await jsonFile.text());
+      loadSession(audioFile, transcript);
+    } catch (e) {
+      setStatus(`Failed to load session: ${e.message}`, 'err');
+    }
   });
 })();
 </script>
